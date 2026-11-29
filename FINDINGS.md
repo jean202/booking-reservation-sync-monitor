@@ -4,11 +4,11 @@
 
 ## 테스트 수 (`mvn clean verify`, 로컬 JDK 21 / CI JDK 17)
 
-| 모듈 | 기준선 | 최종 | skipped(버그 재현) | failures | errors |
+| 모듈 | 기준선 | 최종 | skipped | failures | errors |
 |---|---|---|---|---|---|
-| sync-monitor | 4 | 92 | 2 | 0 | 0 |
-| shift-helper | 5 | 57 | 1 | 0 | 0 |
-| **합계** | **9** | **149** | **3** | **0** | **0** |
+| sync-monitor | 4 | 93 | 0 | 0 | 0 |
+| shift-helper | 5 | 58 | 0 | 0 | 0 |
+| **합계** | **9** | **151** | **0** | **0** | **0** |
 
 기준선은 전부 통과 상태였다.
 
@@ -35,27 +35,26 @@
 ## CI
 `.github/workflows/ci.yml`: push(main)·PR에서 JDK 17(temurin) + `mvn -B clean verify`, surefire 리포트 업로드. 프론트엔드는 범위 밖.
 
-## 발견한 버그 (미수정 — 판단 필요, 재현 테스트는 `@Disabled`)
+## 발견한 버그 (8건, 모두 수정)
 
-각 재현 테스트는 `-DargLine="-Djunit.jupiter.conditions.deactivate=org.junit.*DisabledCondition"`로 활성화하면 실패하는 것을 확인했다.
+테스트 보강 중 `@Disabled` 재현 테스트로 기록했던 8건을 후속 요청으로 모두 고쳤다. 재현 테스트는 전부 다시 활성화했고 통과한다(활성화 전 실패 확인함).
 
-| # | 모듈 | 내용 | 재현 테스트 |
-|---|---|---|---|
-| 1 | sync-monitor | 재-import가 로컬 `ACKNOWLEDGED`를 채널 값 `IMPORTED_TO_PMS`로 되돌리고 `updated`로 집계한다. 채널 상태와 PMS 로컬 상태의 소유권 규칙이 없다. | `BookingImportServiceTest#reimportDoesNotRevertLocalAcknowledgement` |
-| 2 | sync-monitor | 수동 배정은 `IMPORTED_TO_PMS`만 허용해 `ACKNOWLEDGED` 예약은 409. 자동 배정은 둘 다 허용 → 규칙 불일치. acknowledge 후엔 수동 배정 불가. | `RoomAssignmentServiceTest#acknowledgedReservationCanBeAssignedManually` |
-| 3 | sync-monitor | **수정됨** — 자동 배정 재배치 시 객실 후보를 **대상 예약 인원**으로만 거르고, 옮겨지는 기존 예약의 인원은 확인하지 않는다 → 4인 예약이 2인실로 MOVED. (shift-helper planner는 항목별로 검사함) → 후보는 타입의 모든 활성 객실로 두고 배치 루프에서 예약별 정원을 검사하도록 고침. | `AutoAssignmentServiceTest#reshuffleNeverPlacesAPartyInARoomBelowItsSize`(활성화됨) |
-| 4 | sync-monitor | **수정됨** — 대시보드 미배정·오버부킹 위험 집계가 `CONFIRMED`만 본다 → `MODIFIED` 예약이 빠진다. → `CANCELLED`가 아닌 예약(CONFIRMED·MODIFIED)을 집계하도록 고침. | `DashboardServiceTest#modifiedReservationStillCountsAsUnassignedAndRisk`(활성화됨) |
-| 5 | sync-monitor | **수정됨** — 채널에서 `CANCELLED`가 들어와도 기존 `RoomAssignment`가 `ASSIGNED`로 남아 객실을 계속 점유한다(후보·오버부킹·자동배정 모두 영향). → import에서 예약이 `CANCELLED`로 바뀌면 `ASSIGNED` 배정을 `CANCELLED`로 해제하고 `ASSIGNMENT_RELEASED` 로그를 남긴다. 점유 조회 쿼리 3개도 취소된 예약의 배정을 무시한다(다른 경로로 취소돼도 안전). | `RoomAssignmentServiceTest#cancelledReservationNoLongerBlocksItsRoom`(활성화됨), `BookingImportServiceTest#channelCancellationReleasesTheRoomAssignment`(신규) |
-| 6 | shift-helper | 사용불가로 바뀐 객실에 있던 사전도착 배정이 MOVED로 나오지만 `previousRoomNumber`가 null(planner가 in-service 객실만 받음). | `AssignmentPlannerTest#moved_out_of_an_out_of_service_room_reports_previous_room_number` |
-| 7 | 양쪽 | **수정됨** — 재배치 planner가 사전도착 배정을 현재 방과 무관하게 처음부터 다시 놓아, 옮길 필요가 없어도 MOVED가 생긴다(동률 시 목록 첫 방 선택). 현장에서 불필요한 객실 이동 지시. → 먼저 모든 사전도착 배정을 현재 방에 둔 채 대상 예약만 배치해 보고, 불가할 때만 기존 greedy 재배치로 넘어가도록 고침. | `AssignmentPlannerTest#pre_arrival_guest_keeps_its_room_when_no_move_is_needed`, `AutoAssignmentServiceTest#preArrivalAssignmentKeepsItsRoomWhenNoMoveIsNeeded`(둘 다 활성화됨) |
-| 8 | shift-helper | **수정됨** — 중복 객실 번호 등록 시 `DataIntegrityViolationException`이 처리되지 않아 500. → 등록 전에 번호 중복을 확인해 409를 돌려주고, 동시 등록으로 DB 제약에 걸려도 `DataIntegrityViolationException`을 409로 매핑. | `ShiftHelperApiIntegrationTest#duplicateRoomNumberIsClientError`(활성화됨), `MasterDataApplicationServiceTest#duplicateRoomNumberIsRejectedWithConflict`(신규) |
+| # | 모듈 | 버그 | 수정 | 테스트 |
+|---|---|---|---|---|
+| 1 | sync-monitor | 재-import가 로컬 `ACKNOWLEDGED`를 채널 값 `IMPORTED_TO_PMS`로 되돌리고 `updated`로 집계 | `BookingImportService`: `ACKNOWLEDGED`→`IMPORTED_TO_PMS` 전이만 무시. 채널의 `FAILED` 등 다른 값은 그대로 반영 | `BookingImportServiceTest#reimportDoesNotRevertLocalAcknowledgement`, `#channelFailureStillOverridesLocalAcknowledgement`(신규) |
+| 2 | sync-monitor | 수동 배정은 `IMPORTED_TO_PMS`만 허용(자동 배정은 `ACKNOWLEDGED`도 허용) → acknowledge 후 수동 배정 불가 | `RoomAssignmentService`: 자동 배정과 같은 규칙(`IMPORTED_TO_PMS`·`ACKNOWLEDGED`) | `RoomAssignmentServiceTest#acknowledgedReservationCanBeAssignedManually` |
+| 3 | sync-monitor | 재배치 시 후보 객실을 대상 예약 인원으로만 걸러, 옮겨지는 4인 예약이 2인실로 MOVED | `AutoAssignmentService`: 배치 루프에서 예약별 정원 검사 | `AutoAssignmentServiceTest#reshuffleNeverPlacesAPartyInARoomBelowItsSize` |
+| 4 | sync-monitor | 대시보드 미배정·오버부킹 위험 집계가 `CONFIRMED`만 봄 → `MODIFIED` 누락 | `DashboardService`: `CANCELLED`가 아닌 예약 집계(`findByReservationStatusNot`) | `DashboardServiceTest#modifiedReservationStillCountsAsUnassignedAndRisk` |
+| 5 | sync-monitor | 채널 취소 후에도 배정이 `ASSIGNED`로 남아 객실 점유 | `BookingImportService`: 취소 전이 시 배정 해제 + `ASSIGNMENT_RELEASED` 로그. `RoomAssignmentRepository` 점유 쿼리 3개가 취소 예약 무시 | `RoomAssignmentServiceTest#cancelledReservationNoLongerBlocksItsRoom`, `BookingImportServiceTest#channelCancellationReleasesTheRoomAssignment`(신규) |
+| 6 | shift-helper | 사용불가 객실에서 옮겨지는 예약의 `previousRoomNumber`가 null(planner가 in-service 객실만 받음) | `AssignmentPlanner`가 전체 객실을 받아 in-service만 배치에 쓰고 나머지는 조회용. `AssignmentApplicationService`는 `findAll()` 전달 | `AssignmentPlannerTest#moved_out_of_an_out_of_service_room_reports_previous_room_number`, `AssignmentApplicationServiceTest#guestInARoomTakenOutOfServiceIsMovedWithPreviousRoomNumber`(신규) |
+| 7 | 양쪽 | 재배치 planner가 사전도착 배정을 처음부터 다시 놓아 불필요한 MOVED 발생 | 두 planner: 먼저 기존 배정을 모두 유지한 채 대상만 배치, 불가할 때만 기존 greedy 재배치 | `AssignmentPlannerTest#pre_arrival_guest_keeps_its_room_when_no_move_is_needed`, `AutoAssignmentServiceTest#preArrivalAssignmentKeepsItsRoomWhenNoMoveIsNeeded` |
+| 8 | shift-helper | 중복 객실 번호 등록 시 500 | `MasterDataApplicationService`: 사전 중복 확인 → 409. `RestExceptionHandler`: `DataIntegrityViolationException` → 409(동시 등록 대비) | `ShiftHelperApiIntegrationTest#duplicateRoomNumberIsClientError`, `MasterDataApplicationServiceTest#duplicateRoomNumberIsRejectedWithConflict`(신규) |
 
-후속 요청으로 #3(`AutoAssignmentService`), #4(`DashboardService`), #5(`BookingImportService`, `RoomAssignmentRepository`), #7(`AutoAssignmentService`, shift-helper `AssignmentPlanner`), #8(`MasterDataApplicationService`, `RestExceptionHandler`)을 수정했다. 나머지는 미수정.
-
-## 사람이 확인할 항목
-- #1·#2: `pmsSyncStatus`의 출처(채널 vs PMS 로컬)와 `ACKNOWLEDGED` 이후 허용 동작 정의.
-- #7 수정은 "이동 0으로 가능하면 이동 없음"까지만 보장한다. 재배치가 필요할 때 이동 수를 최소화하지는 않는다(greedy 그대로). sync-monitor와 shift-helper에 같은 알고리즘이 중복돼 있다. sync-monitor와 shift-helper에 같은 알고리즘이 중복돼 있다.
-- #5는 import 시점 해제를 택했다. 취소가 다시 `CONFIRMED`로 바뀌어도 배정은 자동 복구되지 않는다(재배정 필요).
+## 사람이 확인할 항목 (수정하면서 정한 규칙)
+- #1: `pmsSyncStatus`는 채널 값을 따르되, 로컬 `ACKNOWLEDGED`는 채널 `IMPORTED_TO_PMS`로 되돌리지 않는다. 채널이 `FAILED`/`PENDING_IMPORT`를 보내면 그 값이 이긴다.
+- #5: 해제 시점은 import. 취소가 다시 `CONFIRMED`로 바뀌어도 배정은 자동 복구되지 않는다(재배정 필요).
+- #7: "이동 없이 가능하면 이동 없음"까지만 보장한다. 재배치가 필요할 때 이동 수 최소화는 하지 않는다(greedy 그대로). sync-monitor와 shift-helper에 같은 알고리즘이 중복돼 있다.
+- #8: 사전 확인은 `findAll()` 순회다(호텔 규모라 충분). 포트에 `existsByNumber`를 두는 편이 깔끔할 수 있다.
 - `AutoAssignmentService`는 `LocalDate.now()`를 직접 써서 테스트가 "오늘 기준 상대 날짜"에 의존한다. shift-helper처럼 `Clock` 주입을 권장.
 - shift-helper `application.properties`의 `jdbc:h2:mem:shift;DB_CLOSE_DELAY=-1` + `ddl-auto=update`는 같은 JVM의 컨텍스트 간 데이터가 남는다. 통합 테스트는 `@Transactional` 롤백으로 격리했다.
 - 로컬은 JDK 21에서 검증. JDK 17은 CI에서 확인.
@@ -63,4 +62,3 @@
 ## 못 한 것
 - 프론트엔드(`frontend-shift`, `sync-monitor/frontend`) 테스트·CI — 범위 밖.
 - 커버리지 리포트(JaCoCo) — 새 의존성 추가를 피했다.
-- #1·#2·#6 버그 수정.
