@@ -56,7 +56,9 @@ public class RoomAssignmentService {
         Room room = roomRepository.findById(roomId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Room not found: " + roomId));
 
-        if (reservation.getPmsSyncStatus() != PmsSyncStatus.IMPORTED_TO_PMS) {
+        // Same rule as auto-assignment: imported reservations, acknowledged or not.
+        if (reservation.getPmsSyncStatus() != PmsSyncStatus.IMPORTED_TO_PMS
+                && reservation.getPmsSyncStatus() != PmsSyncStatus.ACKNOWLEDGED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Room can only be assigned after PMS import. Current status: " + reservation.getPmsSyncStatus());
         }

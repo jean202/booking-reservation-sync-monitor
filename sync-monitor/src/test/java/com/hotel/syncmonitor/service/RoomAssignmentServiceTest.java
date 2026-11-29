@@ -11,7 +11,6 @@ import com.hotel.syncmonitor.repository.RoomRepository;
 import com.hotel.syncmonitor.domain.entity.ReservationSyncLog;
 import com.hotel.syncmonitor.domain.entity.RoomAssignment;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -224,7 +223,6 @@ class RoomAssignmentServiceTest {
         assertThat(map).doesNotContainKey(unassigned.getId());
     }
 
-    @Disabled("FINDINGS #2: ACKNOWLEDGED 예약은 수동 배정이 409로 막힌다(자동 배정은 허용)")
     @Test
     void acknowledgedReservationCanBeAssignedManually() {
         Room room201 = roomRepository.save(room("201", RoomType.DOUBLE));
