@@ -14,7 +14,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Pure planner. Decides which in-service room each reservation (the new
+ * Pure planner. Receives the whole room inventory (in-service flag included)
+ * and decides which in-service room each reservation (the new
  * target plus every currently pre-arrival placement) should occupy.
  *
  * <p>Algorithm: greedy constrained interval graph coloring.
@@ -45,13 +46,16 @@ public final class AssignmentPlanner {
                                 List<ActivePlacement> active,
                                 LocalDate today) {
 
+        // Out-of-service rooms are kept only for lookups (e.g. the previous room
+        // number of a guest moved out of one); nobody is placed into them.
+        Map<Long, Room> roomById = new HashMap<>();
+        for (Room r : rooms) roomById.put(r.id(), r);
+        rooms = rooms.stream().filter(Room::inService).toList();
+
         if (rooms.isEmpty()) {
             return AssignmentPlan.infeasible(target.id(),
                     "No in-service rooms registered.");
         }
-
-        Map<Long, Room> roomById = new HashMap<>();
-        for (Room r : rooms) roomById.put(r.id(), r);
 
         // Split active placements into locked (already checked-in) and movable.
         Map<Long, List<Interval>> tracks = new HashMap<>();
@@ -149,7 +153,7 @@ public final class AssignmentPlanner {
         for (PoolItem item : pool) {
             if (item.previousRoomId() == null) continue;
             Room current = roomById.get(item.previousRoomId());
-            if (current == null || current.capacity() < item.guestCount()
+            if (current == null || !current.inService() || current.capacity() < item.guestCount()
                     || overlapsAny(tracks.get(current.id()), item.checkIn(), item.checkOut())) {
                 return null;
             }

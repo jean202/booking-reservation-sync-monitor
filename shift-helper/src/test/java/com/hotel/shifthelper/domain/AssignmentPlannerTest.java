@@ -232,19 +232,19 @@ class AssignmentPlannerTest {
         assertThat(plan.message()).contains("Lee");
     }
 
-    @org.junit.jupiter.api.Disabled("FINDINGS #6: 사용불가로 바뀐 객실에서 옮겨지는 예약은 MOVED인데 previousRoomNumber가 null")
     @Test
     void moved_out_of_an_out_of_service_room_reports_previous_room_number() {
         Room r101 = new Room(1L, "101", 2, true);
-        // Kim's pre-arrival placement is in room 99, which was taken out of service
-        // and therefore is not in the in-service list passed to the planner.
-        ActivePlacement kim = new ActivePlacement(1L, "Kim", 2, 99L, CHECK_IN, CHECK_OUT);
+        // Kim's pre-arrival placement is in room 99, which was taken out of service.
+        Room r99 = new Room(99L, "99", 2, false);
+        ActivePlacement kim = new ActivePlacement(1L, "Kim", 2, r99.id(), CHECK_IN, CHECK_OUT);
         Reservation lee = new Reservation(2L, "Lee", 2, CHECK_OUT, CHECK_OUT.plusDays(1));
 
-        AssignmentPlan plan = planner.plan(lee, List.of(r101), List.of(kim), TODAY);
+        AssignmentPlan plan = planner.plan(lee, List.of(r101, r99), List.of(kim), TODAY);
 
         Placement moved = placementFor(plan, 1L);
         assertThat(moved.change()).isEqualTo(Change.MOVED);
-        assertThat(moved.previousRoomNumber()).isNotNull();
+        assertThat(moved.roomNumber()).isEqualTo("101");
+        assertThat(moved.previousRoomNumber()).isEqualTo("99");
     }
 }

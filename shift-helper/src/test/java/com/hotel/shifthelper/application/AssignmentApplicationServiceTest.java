@@ -123,6 +123,24 @@ class AssignmentApplicationServiceTest {
     }
 
     @Test
+    void guestInARoomTakenOutOfServiceIsMovedWithPreviousRoomNumber() {
+        Room r101 = room("101", 2);
+        Room r102 = room("102", 2);
+        Reservation kim = reservation("Kim", 2, 1, 3);
+        place(kim, r101);
+        rooms.save(new Room(r101.id(), r101.number(), r101.capacity(), false));
+        Reservation lee = reservation("Lee", 2, 5, 6);
+
+        AssignmentPlan plan = service.commit(lee.id());
+
+        assertThat(assignments.roomOf(kim.id())).isEqualTo(r102.id());
+        assertThat(plan.movedPlacements()).singleElement().satisfies(p -> {
+            assertThat(p.roomNumber()).isEqualTo("102");
+            assertThat(p.previousRoomNumber()).isEqualTo("101");
+        });
+    }
+
+    @Test
     void noInServiceRoomsIsInfeasibleAndCommitConflicts() {
         Reservation lee = reservation("Lee", 2, 1, 2);
 

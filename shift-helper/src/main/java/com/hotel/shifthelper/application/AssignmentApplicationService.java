@@ -77,7 +77,7 @@ public class AssignmentApplicationService {
     }
 
     private AssignmentPlan computePlan(Reservation target, LocalDate today) {
-        List<Room> rooms = roomRepository.findAllInService();
+        List<Room> rooms = roomRepository.findAll();
         List<Assignment> activeAssignments = assignmentRepository.findActiveOn(today);
 
         List<ActivePlacement> active = new ArrayList<>();
