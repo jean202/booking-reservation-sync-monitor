@@ -2,7 +2,6 @@ package com.hotel.shifthelper.adapter.in.web;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -158,7 +157,6 @@ class ShiftHelperApiIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
-    @Disabled("FINDINGS #8: 중복 객실 번호 등록이 4xx가 아니라 500으로 응답한다")
     @Test
     void duplicateRoomNumberIsClientError() throws Exception {
         registerRoom("101", 2);

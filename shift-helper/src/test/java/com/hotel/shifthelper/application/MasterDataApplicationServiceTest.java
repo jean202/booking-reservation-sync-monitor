@@ -51,6 +51,17 @@ class MasterDataApplicationServiceTest {
     }
 
     @Test
+    void duplicateRoomNumberIsRejectedWithConflict() {
+        service.registerRoom("101", 2);
+
+        assertThatThrownBy(() -> service.registerRoom("101", 4))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThat(rooms.store).hasSize(1);
+    }
+
+    @Test
     void toggleServiceFlipsAndPersistsFlag() {
         Room room = service.registerRoom("101", 2);
 

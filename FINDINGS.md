@@ -7,8 +7,8 @@
 | 모듈 | 기준선 | 최종 | skipped(버그 재현) | failures | errors |
 |---|---|---|---|---|---|
 | sync-monitor | 4 | 92 | 2 | 0 | 0 |
-| shift-helper | 5 | 56 | 2 | 0 | 0 |
-| **합계** | **9** | **148** | **4** | **0** | **0** |
+| shift-helper | 5 | 57 | 1 | 0 | 0 |
+| **합계** | **9** | **149** | **3** | **0** | **0** |
 
 기준선은 전부 통과 상태였다.
 
@@ -48,9 +48,9 @@
 | 5 | sync-monitor | **수정됨** — 채널에서 `CANCELLED`가 들어와도 기존 `RoomAssignment`가 `ASSIGNED`로 남아 객실을 계속 점유한다(후보·오버부킹·자동배정 모두 영향). → import에서 예약이 `CANCELLED`로 바뀌면 `ASSIGNED` 배정을 `CANCELLED`로 해제하고 `ASSIGNMENT_RELEASED` 로그를 남긴다. 점유 조회 쿼리 3개도 취소된 예약의 배정을 무시한다(다른 경로로 취소돼도 안전). | `RoomAssignmentServiceTest#cancelledReservationNoLongerBlocksItsRoom`(활성화됨), `BookingImportServiceTest#channelCancellationReleasesTheRoomAssignment`(신규) |
 | 6 | shift-helper | 사용불가로 바뀐 객실에 있던 사전도착 배정이 MOVED로 나오지만 `previousRoomNumber`가 null(planner가 in-service 객실만 받음). | `AssignmentPlannerTest#moved_out_of_an_out_of_service_room_reports_previous_room_number` |
 | 7 | 양쪽 | **수정됨** — 재배치 planner가 사전도착 배정을 현재 방과 무관하게 처음부터 다시 놓아, 옮길 필요가 없어도 MOVED가 생긴다(동률 시 목록 첫 방 선택). 현장에서 불필요한 객실 이동 지시. → 먼저 모든 사전도착 배정을 현재 방에 둔 채 대상 예약만 배치해 보고, 불가할 때만 기존 greedy 재배치로 넘어가도록 고침. | `AssignmentPlannerTest#pre_arrival_guest_keeps_its_room_when_no_move_is_needed`, `AutoAssignmentServiceTest#preArrivalAssignmentKeepsItsRoomWhenNoMoveIsNeeded`(둘 다 활성화됨) |
-| 8 | shift-helper | 중복 객실 번호 등록 시 `DataIntegrityViolationException`이 처리되지 않아 500. | `ShiftHelperApiIntegrationTest#duplicateRoomNumberIsClientError` |
+| 8 | shift-helper | **수정됨** — 중복 객실 번호 등록 시 `DataIntegrityViolationException`이 처리되지 않아 500. → 등록 전에 번호 중복을 확인해 409를 돌려주고, 동시 등록으로 DB 제약에 걸려도 `DataIntegrityViolationException`을 409로 매핑. | `ShiftHelperApiIntegrationTest#duplicateRoomNumberIsClientError`(활성화됨), `MasterDataApplicationServiceTest#duplicateRoomNumberIsRejectedWithConflict`(신규) |
 
-후속 요청으로 #3(`AutoAssignmentService`), #4(`DashboardService`), #5(`BookingImportService`, `RoomAssignmentRepository`), #7(`AutoAssignmentService`, shift-helper `AssignmentPlanner`)을 수정했다. 나머지는 미수정.
+후속 요청으로 #3(`AutoAssignmentService`), #4(`DashboardService`), #5(`BookingImportService`, `RoomAssignmentRepository`), #7(`AutoAssignmentService`, shift-helper `AssignmentPlanner`), #8(`MasterDataApplicationService`, `RestExceptionHandler`)을 수정했다. 나머지는 미수정.
 
 ## 사람이 확인할 항목
 - #1·#2: `pmsSyncStatus`의 출처(채널 vs PMS 로컬)와 `ACKNOWLEDGED` 이후 허용 동작 정의.
@@ -63,4 +63,4 @@
 ## 못 한 것
 - 프론트엔드(`frontend-shift`, `sync-monitor/frontend`) 테스트·CI — 범위 밖.
 - 커버리지 리포트(JaCoCo) — 새 의존성 추가를 피했다.
-- #3·#4·#5·#7 외 버그 수정.
+- #1·#2·#6 버그 수정.

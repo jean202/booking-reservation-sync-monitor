@@ -39,7 +39,14 @@ public class MasterDataApplicationService {
 
     @Transactional
     public Room registerRoom(String number, int capacity) {
-        return roomRepository.save(new Room(null, number, capacity, true));
+        Room room = new Room(null, number, capacity, true);
+        boolean taken = roomRepository.findAll().stream()
+                .anyMatch(existing -> existing.number().equals(room.number()));
+        if (taken) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Room number already registered: " + room.number());
+        }
+        return roomRepository.save(room);
     }
 
     @Transactional
