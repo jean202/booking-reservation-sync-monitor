@@ -4,6 +4,7 @@ import com.hotel.syncmonitor.connector.BookingReservationConnector;
 import com.hotel.syncmonitor.domain.entity.Reservation;
 import com.hotel.syncmonitor.domain.entity.RoomAssignment;
 import com.hotel.syncmonitor.domain.enums.AssignmentStatus;
+import com.hotel.syncmonitor.domain.enums.PmsSyncStatus;
 import com.hotel.syncmonitor.domain.enums.ReservationStatus;
 import com.hotel.syncmonitor.dto.BookingReservationDto;
 import com.hotel.syncmonitor.dto.ImportResultDto;
@@ -109,7 +110,11 @@ public class BookingImportService {
             reservation.setReservationStatus(dto.reservationStatus());
             changed = true;
         }
-        if (reservation.getPmsSyncStatus() != dto.pmsSyncStatus()) {
+        // ACKNOWLEDGED is set locally after the PMS import; the channel only knows
+        // IMPORTED_TO_PMS, so that value must not revert a local acknowledgement.
+        boolean keepsLocalAck = reservation.getPmsSyncStatus() == PmsSyncStatus.ACKNOWLEDGED
+                && dto.pmsSyncStatus() == PmsSyncStatus.IMPORTED_TO_PMS;
+        if (!keepsLocalAck && reservation.getPmsSyncStatus() != dto.pmsSyncStatus()) {
             reservation.setPmsSyncStatus(dto.pmsSyncStatus());
             changed = true;
         }

@@ -13,7 +13,6 @@ import com.hotel.syncmonitor.domain.entity.Room;
 import com.hotel.syncmonitor.domain.entity.RoomAssignment;
 import com.hotel.syncmonitor.repository.ReservationSyncLogRepository;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -191,7 +190,6 @@ class BookingImportServiceTest {
         assertThat(reservationRepository.count()).isZero();
     }
 
-    @Disabled("FINDINGS #1: 재-import가 PMS ACKNOWLEDGED 상태를 채널 값(IMPORTED_TO_PMS)으로 되돌린다")
     @Test
     void reimportDoesNotRevertLocalAcknowledgement() {
         bookingImportService.importReservations();
@@ -204,6 +202,23 @@ class BookingImportServiceTest {
         assertThat(reservationRepository.findById(saved.getId()).orElseThrow().getPmsSyncStatus())
                 .isEqualTo(PmsSyncStatus.ACKNOWLEDGED);
         assertThat(result.skipped()).isEqualTo(1);
+    }
+
+    @Test
+    void channelFailureStillOverridesLocalAcknowledgement() {
+        bookingImportService.importReservations();
+        Reservation saved = reservationRepository
+                .findByChannelAndExternalReservationId(OtaChannel.BOOKING_COM, "BKG-001").orElseThrow();
+        reservationService.acknowledgeReservation(saved.getId());
+        connector.reservations().set(0, dto(OtaChannel.BOOKING_COM, "BKG-001",
+                ReservationStatus.CONFIRMED, PmsSyncStatus.FAILED,
+                LocalDateTime.of(2026, 5, 18, 14, 6)));
+
+        ImportResultDto result = bookingImportService.importReservations();
+
+        assertThat(result.updated()).isEqualTo(1);
+        assertThat(reservationRepository.findById(saved.getId()).orElseThrow().getPmsSyncStatus())
+                .isEqualTo(PmsSyncStatus.FAILED);
     }
 
     private BookingReservationDto reservationDto() {
