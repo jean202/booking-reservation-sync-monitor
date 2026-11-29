@@ -55,7 +55,7 @@
 - #5: 해제 시점은 import. 취소가 다시 `CONFIRMED`로 바뀌어도 배정은 자동 복구되지 않는다(재배정 필요).
 - #7: "이동 없이 가능하면 이동 없음"까지만 보장한다. 재배치가 필요할 때 이동 수 최소화는 하지 않는다(greedy 그대로). sync-monitor와 shift-helper에 같은 알고리즘이 중복돼 있다.
 - #8: 사전 확인은 `findAll()` 순회다(호텔 규모라 충분). 포트에 `existsByNumber`를 두는 편이 깔끔할 수 있다.
-- `AutoAssignmentService`는 `LocalDate.now()`를 직접 써서 테스트가 "오늘 기준 상대 날짜"에 의존한다. shift-helper처럼 `Clock` 주입을 권장.
+- `AutoAssignmentService`는 이제 `Clock`을 주입받는다(`config/ClockConfig`). 테스트는 고정 시계로 "오늘"을 2026-06-02에 고정한다(shift-helper와 같은 방식).
 - shift-helper `application.properties`의 `jdbc:h2:mem:shift;DB_CLOSE_DELAY=-1` + `ddl-auto=update`는 같은 JVM의 컨텍스트 간 데이터가 남는다. 통합 테스트는 `@Transactional` 롤백으로 격리했다.
 - 로컬은 JDK 21에서 검증. JDK 17은 CI에서 확인.
 

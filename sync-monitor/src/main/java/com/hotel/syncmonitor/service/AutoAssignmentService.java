@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -49,29 +50,32 @@ public class AutoAssignmentService {
     private final RoomRepository roomRepository;
     private final RoomAssignmentRepository roomAssignmentRepository;
     private final SyncLogService syncLogService;
+    private final Clock clock;
 
     public AutoAssignmentService(ReservationRepository reservationRepository,
                                   RoomRepository roomRepository,
                                   RoomAssignmentRepository roomAssignmentRepository,
-                                  SyncLogService syncLogService) {
+                                  SyncLogService syncLogService,
+                                  Clock clock) {
         this.reservationRepository = reservationRepository;
         this.roomRepository = roomRepository;
         this.roomAssignmentRepository = roomAssignmentRepository;
         this.syncLogService = syncLogService;
+        this.clock = clock;
     }
 
     /** Compute a plan without persisting anything. */
     @Transactional(readOnly = true)
     public AssignmentPlanDto preview(Long reservationId) {
         Reservation target = loadAndValidate(reservationId);
-        return computePlan(target, LocalDate.now());
+        return computePlan(target, LocalDate.now(clock));
     }
 
     /** Compute a plan and, if feasible, persist all changes atomically. */
     @Transactional
     public AssignmentPlanDto commit(Long reservationId) {
         Reservation target = loadAndValidate(reservationId);
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         AssignmentPlanDto plan = computePlan(target, today);
 
         if (!plan.feasible()) {
