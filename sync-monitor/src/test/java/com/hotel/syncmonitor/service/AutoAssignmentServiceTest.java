@@ -21,7 +21,9 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,10 +36,7 @@ import static com.hotel.syncmonitor.Fixtures.room;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/**
- * AutoAssignmentService reads LocalDate.now() directly, so every stay here is
- * expressed relative to today.
- */
+/** "Today" is pinned with a fixed Clock; stays are expressed as days from TODAY. */
 @DataJpaTest(showSql = false)
 class AutoAssignmentServiceTest {
 
@@ -48,14 +47,18 @@ class AutoAssignmentServiceTest {
 
     private AutoAssignmentService service;
 
+    private static final LocalDate TODAY = LocalDate.of(2026, 6, 2);
+    private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
+
     private static LocalDate d(int days) {
-        return LocalDate.now().plusDays(days);
+        return TODAY.plusDays(days);
     }
 
     @BeforeEach
     void setUp() {
         service = new AutoAssignmentService(reservationRepository, roomRepository,
-                roomAssignmentRepository, new SyncLogService(syncLogRepository));
+                roomAssignmentRepository, new SyncLogService(syncLogRepository),
+                Clock.fixed(TODAY.atStartOfDay(ZONE).toInstant(), ZONE));
     }
 
     @Test
@@ -123,7 +126,7 @@ class AutoAssignmentServiceTest {
 
         AssignmentPlanDto plan = service.commit(target.getId());
 
-        List<RoomAssignment> stored = roomAssignmentRepository.findActiveByRoomType(RoomType.DOUBLE, LocalDate.now());
+        List<RoomAssignment> stored = roomAssignmentRepository.findActiveByRoomType(RoomType.DOUBLE, TODAY);
         assertThat(stored).hasSize(4);
         Map<String, String> roomByGuest = stored.stream().collect(Collectors.toMap(
                 a -> a.getReservation().getExternalReservationId(), a -> a.getRoom().getRoomNumber()));
