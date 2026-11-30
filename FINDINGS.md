@@ -6,9 +6,9 @@
 
 | 모듈 | 기준선 | 최종 | skipped | failures | errors |
 |---|---|---|---|---|---|
-| sync-monitor | 4 | 93 | 0 | 0 | 0 |
-| shift-helper | 5 | 58 | 0 | 0 | 0 |
-| **합계** | **9** | **151** | **0** | **0** | **0** |
+| sync-monitor | 4 | 94 | 0 | 0 | 0 |
+| shift-helper | 5 | 60 | 0 | 0 | 0 |
+| **합계** | **9** | **154** | **0** | **0** | **0** |
 
 기준선은 전부 통과 상태였다.
 
@@ -47,13 +47,13 @@
 | 4 | sync-monitor | 대시보드 미배정·오버부킹 위험 집계가 `CONFIRMED`만 봄 → `MODIFIED` 누락 | `DashboardService`: `CANCELLED`가 아닌 예약 집계(`findByReservationStatusNot`) | `DashboardServiceTest#modifiedReservationStillCountsAsUnassignedAndRisk` |
 | 5 | sync-monitor | 채널 취소 후에도 배정이 `ASSIGNED`로 남아 객실 점유 | `BookingImportService`: 취소 전이 시 배정 해제 + `ASSIGNMENT_RELEASED` 로그. `RoomAssignmentRepository` 점유 쿼리 3개가 취소 예약 무시 | `RoomAssignmentServiceTest#cancelledReservationNoLongerBlocksItsRoom`, `BookingImportServiceTest#channelCancellationReleasesTheRoomAssignment`(신규) |
 | 6 | shift-helper | 사용불가 객실에서 옮겨지는 예약의 `previousRoomNumber`가 null(planner가 in-service 객실만 받음) | `AssignmentPlanner`가 전체 객실을 받아 in-service만 배치에 쓰고 나머지는 조회용. `AssignmentApplicationService`는 `findAll()` 전달 | `AssignmentPlannerTest#moved_out_of_an_out_of_service_room_reports_previous_room_number`, `AssignmentApplicationServiceTest#guestInARoomTakenOutOfServiceIsMovedWithPreviousRoomNumber`(신규) |
-| 7 | 양쪽 | 재배치 planner가 사전도착 배정을 처음부터 다시 놓아 불필요한 MOVED 발생 | 두 planner: 먼저 기존 배정을 모두 유지한 채 대상만 배치, 불가할 때만 기존 greedy 재배치 | `AssignmentPlannerTest#pre_arrival_guest_keeps_its_room_when_no_move_is_needed`, `AutoAssignmentServiceTest#preArrivalAssignmentKeepsItsRoomWhenNoMoveIsNeeded` |
+| 7 | 양쪽 | 재배치 planner가 사전도착 배정을 처음부터 다시 놓아 불필요한 MOVED 발생 | 두 planner: 이동 수가 적은 조합부터(0명, 1명, 2명, 3명) 나머지를 유지한 채 배치해 보고, 처음 성공한 크기에서 실제 이동이 가장 적은 안을 고른다. 한도(선택 이동 3명, 평가 20,000회)를 넘으면 기존 greedy 재배치 | `AssignmentPlannerTest#pre_arrival_guest_keeps_its_room_when_no_move_is_needed`, `AutoAssignmentServiceTest#preArrivalAssignmentKeepsItsRoomWhenNoMoveIsNeeded`, 이동 최소화: `AssignmentPlannerTest#reshuffle_moves_only_as_many_guests_as_needed`, `#large_party_displaces_exactly_one_small_party_into_the_small_room`, `AutoAssignmentServiceTest#reshuffleMovesOnlyAsManyGuestsAsNeeded`(신규) |
 | 8 | shift-helper | 중복 객실 번호 등록 시 500 | `MasterDataApplicationService`: 사전 중복 확인 → 409. `RestExceptionHandler`: `DataIntegrityViolationException` → 409(동시 등록 대비) | `ShiftHelperApiIntegrationTest#duplicateRoomNumberIsClientError`, `MasterDataApplicationServiceTest#duplicateRoomNumberIsRejectedWithConflict`(신규) |
 
 ## 사람이 확인할 항목 (수정하면서 정한 규칙)
 - #1: `pmsSyncStatus`는 채널 값을 따르되, 로컬 `ACKNOWLEDGED`는 채널 `IMPORTED_TO_PMS`로 되돌리지 않는다. 채널이 `FAILED`/`PENDING_IMPORT`를 보내면 그 값이 이긴다.
 - #5: 해제 시점은 import. 취소가 다시 `CONFIRMED`로 바뀌어도 배정은 자동 복구되지 않는다(재배정 필요).
-- #7: "이동 없이 가능하면 이동 없음"까지만 보장한다. 재배치가 필요할 때 이동 수 최소화는 하지 않는다(greedy 그대로). sync-monitor와 shift-helper에 같은 알고리즘이 중복돼 있다.
+- #7: 재배치가 필요하면 이동 인원을 최소화한다. 단, 선택 이동 3명까지만 전수 탐색하고 그 이상은 greedy로 넘어간다(이동 최소 보장 없음, 배정 가능 여부는 기존과 같음). 사용불가·정원 부족 객실의 손님은 항상 이동 대상이다. 각 조합 안의 배치는 greedy라 이론상 놓치는 해가 있을 수 있다. sync-monitor와 shift-helper에 같은 알고리즘이 중복돼 있다.
 - #8: 사전 확인은 `findAll()` 순회다(호텔 규모라 충분). 포트에 `existsByNumber`를 두는 편이 깔끔할 수 있다.
 - `AutoAssignmentService`는 이제 `Clock`을 주입받는다(`config/ClockConfig`). 테스트는 고정 시계로 "오늘"을 2026-06-02에 고정한다(shift-helper와 같은 방식).
 - shift-helper `application.properties`의 `jdbc:h2:mem:shift;DB_CLOSE_DELAY=-1` + `ddl-auto=update`는 같은 JVM의 컨텍스트 간 데이터가 남는다. 통합 테스트는 `@Transactional` 롤백으로 격리했다.

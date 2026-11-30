@@ -20,8 +20,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Auto-assigns a room to a reservation, reshuffling pre-arrival assignments
@@ -33,8 +35,10 @@ import java.util.Map;
  *   <li>Each room of a given type is a "track" (timeline of intervals).</li>
  *   <li>Already-checked-in assignments are <b>locked</b> to their current room.</li>
  *   <li>Pre-arrival assignments + the target reservation form the
- *       <b>movable pool</b>. If the target fits while every pre-arrival guest
- *       keeps their room, nobody moves; otherwise the pool is re-placed greedily.</li>
+ *       <b>movable pool</b>, placed so that as few pre-arrival guests move as
+ *       possible: move sets of size 0, 1, 2, ... are tried in turn, keeping
+ *       everyone else in place. Beyond the search limits the pool is
+ *       re-placed greedily.</li>
  *   <li>For each reservation (sorted by check-in date) we pick the room whose
  *       most recent occupied checkout is closest to this check-in
  *       (= minimum gap), maximizing back-to-back utilization.</li>
@@ -151,9 +155,9 @@ public class AutoAssignmentService {
         pool.add(new Item(target, null));
         pool.sort(Comparator.comparing(it -> it.reservation().getCheckInDate()));
 
-        // 3) First try to fit the target while every pre-arrival guest keeps
-        //    their room; reshuffle only when that is impossible.
-        Map<Long, Long> assignedRoomByReservation = placeKeepingCurrentRooms(pool, rooms, copy(tracks));
+        // 3) Move as few pre-arrival guests as possible (0, then 1, 2, ... up to
+        //    MAX_OPTIONAL_MOVES); fall back to a full greedy reshuffle beyond that.
+        Map<Long, Long> assignedRoomByReservation = placeWithFewestMoves(pool, rooms, tracks);
         if (assignedRoomByReservation == null) {
             // Greedy reshuffle: prefer the room whose most recent prior checkout
             // is closest to this check-in (minimum gap → maximum utilization).
@@ -264,31 +268,105 @@ public class AutoAssignmentService {
 
     private record Item(Reservation reservation, RoomAssignment existing) {}
 
-    /** Returns null when some pre-arrival guest cannot stay or the target does not fit. */
-    private static Map<Long, Long> placeKeepingCurrentRooms(List<Item> pool, List<Room> rooms,
-                                                            Map<Long, List<Interval>> tracks) {
-        Map<Long, Long> chosen = new HashMap<>();
+    /** Largest number of optional moves searched exhaustively before the greedy fallback. */
+    static final int MAX_OPTIONAL_MOVES = 3;
+    /** Cap on candidate move sets evaluated, so large pools cannot blow up the search. */
+    static final int MAX_EVALUATIONS = 20_000;
+
+    /**
+     * Searches move sets in increasing size and returns the placement with the
+     * fewest actual moves at the first size that works, or null if none does
+     * within the limits. Guests whose room can no longer hold them (inactive,
+     * too small) always move.
+     */
+    private static Map<Long, Long> placeWithFewestMoves(List<Item> pool, List<Room> rooms,
+                                                        Map<Long, List<Interval>> tracks) {
+        Set<Long> forced = new HashSet<>();
+        List<Item> optional = new ArrayList<>();
         for (Item it : pool) {
             if (it.existing() == null) continue;
-            Reservation r = it.reservation();
             Room current = it.existing().getRoom();
-            List<Interval> timeline = tracks.get(current.getId());
-            if (timeline == null || current.getCapacity() < r.getGuestCount()
-                    || overlapsAny(timeline, r.getCheckInDate(), r.getCheckOutDate())) {
-                return null;
+            if (!tracks.containsKey(current.getId())
+                    || current.getCapacity() < it.reservation().getGuestCount()) {
+                forced.add(it.reservation().getId());
+            } else {
+                optional.add(it);
             }
-            chosen.put(r.getId(), current.getId());
+        }
+
+        int evaluations = 0;
+        for (int k = 0; k <= Math.min(MAX_OPTIONAL_MOVES, optional.size()); k++) {
+            Map<Long, Long> best = null;
+            int bestMoves = Integer.MAX_VALUE;
+            for (List<Item> combo : combinations(optional, k)) {
+                if (++evaluations > MAX_EVALUATIONS) return null;
+                Set<Long> moving = new HashSet<>(forced);
+                for (Item it : combo) moving.add(it.reservation().getId());
+                Map<Long, Long> placed = placeMoving(pool, moving, rooms, copy(tracks));
+                if (placed == null) continue;
+                int moves = countMoves(pool, placed);
+                if (moves < bestMoves) {
+                    bestMoves = moves;
+                    best = placed;
+                }
+            }
+            if (best != null) return best;
+        }
+        return null;
+    }
+
+    /** Keeps every guest not in {@code moving} in their room, then places the rest greedily. */
+    private static Map<Long, Long> placeMoving(List<Item> pool, Set<Long> moving,
+                                               List<Room> rooms, Map<Long, List<Interval>> tracks) {
+        Map<Long, Long> chosen = new HashMap<>();
+        for (Item it : pool) {
+            Reservation r = it.reservation();
+            if (it.existing() == null || moving.contains(r.getId())) continue;
+            Long roomId = it.existing().getRoom().getId();
+            List<Interval> timeline = tracks.get(roomId);
+            if (overlapsAny(timeline, r.getCheckInDate(), r.getCheckOutDate())) return null;
+            chosen.put(r.getId(), roomId);
             timeline.add(Interval.proposed(r));
         }
         for (Item it : pool) {
-            if (it.existing() != null) continue;
             Reservation r = it.reservation();
+            if (chosen.containsKey(r.getId())) continue;
             Room best = pickRoom(r, rooms, tracks);
             if (best == null) return null;
             chosen.put(r.getId(), best.getId());
             tracks.get(best.getId()).add(Interval.proposed(r));
         }
         return chosen;
+    }
+
+    private static int countMoves(List<Item> pool, Map<Long, Long> chosen) {
+        int moves = 0;
+        for (Item it : pool) {
+            if (it.existing() != null
+                    && !it.existing().getRoom().getId().equals(chosen.get(it.reservation().getId()))) {
+                moves++;
+            }
+        }
+        return moves;
+    }
+
+    /** All k-element subsets of {@code items}, in index order. */
+    private static <T> List<List<T>> combinations(List<T> items, int k) {
+        List<List<T>> result = new ArrayList<>();
+        collect(items, k, 0, new ArrayList<>(), result);
+        return result;
+    }
+
+    private static <T> void collect(List<T> items, int k, int start, List<T> current, List<List<T>> out) {
+        if (current.size() == k) {
+            out.add(new ArrayList<>(current));
+            return;
+        }
+        for (int i = start; i <= items.size() - (k - current.size()); i++) {
+            current.add(items.get(i));
+            collect(items, k, i + 1, current, out);
+            current.remove(current.size() - 1);
+        }
     }
 
     private static Room pickRoom(Reservation r, List<Room> rooms, Map<Long, List<Interval>> tracks) {
