@@ -287,6 +287,28 @@ class AutoAssignmentServiceTest {
         assertThat(plan.movedPlacements()).isEmpty();
     }
 
+    @Test
+    void reshuffleMovesOnlyAsManyGuestsAsNeeded() {
+        Room a = roomRepository.save(doubleRoom("A"));
+        Room b = roomRepository.save(doubleRoom("B"));
+        // Unrelated early stays: a full greedy re-placement would shuffle P into A.
+        assign(reservationRepository.save(doubleReservation("P", d(1), d(2))), b);
+        assign(reservationRepository.save(doubleReservation("Q", d(5), d(6))), a);
+        // Target collides with X in A and Y in B; moving only Y next to X frees B.
+        assign(reservationRepository.save(doubleReservation("X", d(10), d(12))), a);
+        assign(reservationRepository.save(doubleReservation("Y", d(12), d(14))), b);
+        Reservation target = reservationRepository.save(doubleReservation("T", d(11), d(13)));
+
+        AssignmentPlanDto plan = service.preview(target.getId());
+
+        assertThat(plan.feasible()).isTrue();
+        assertThat(plan.movedPlacements()).singleElement().satisfies(m -> {
+            assertThat(m.externalReservationId()).isEqualTo("Y");
+            assertThat(m.roomNumber()).isEqualTo("A");
+        });
+        assertThat(placementOf(plan, "T").roomNumber()).isEqualTo("B");
+    }
+
     // ---------- helpers ----------
 
     private RoomAssignment assign(Reservation r, Room room) {

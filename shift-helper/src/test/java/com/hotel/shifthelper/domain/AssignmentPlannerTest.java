@@ -247,4 +247,50 @@ class AssignmentPlannerTest {
         assertThat(moved.roomNumber()).isEqualTo("101");
         assertThat(moved.previousRoomNumber()).isEqualTo("99");
     }
+
+    @Test
+    void reshuffle_moves_only_as_many_guests_as_needed() {
+        Room a = new Room(1L, "A", 2, true);
+        Room b = new Room(2L, "B", 2, true);
+        LocalDate day = TODAY.plusDays(1);
+        // Unrelated early stays: a full greedy re-placement would shuffle P into A.
+        ActivePlacement p = new ActivePlacement(1L, "P", 2, b.id(), day, day.plusDays(1));
+        ActivePlacement q = new ActivePlacement(2L, "Q", 2, a.id(), day.plusDays(4), day.plusDays(5));
+        // Target [11,13) collides with X in A [10,12) and Y in B [12,14).
+        // Moving only Y next to X (back-to-back) frees B for the target.
+        ActivePlacement x = new ActivePlacement(3L, "X", 2, a.id(), day.plusDays(9), day.plusDays(11));
+        ActivePlacement y = new ActivePlacement(4L, "Y", 2, b.id(), day.plusDays(11), day.plusDays(13));
+        Reservation t = new Reservation(5L, "T", 2, day.plusDays(10), day.plusDays(12));
+
+        AssignmentPlan plan = planner.plan(t, List.of(a, b), List.of(p, q, x, y), TODAY);
+
+        assertThat(plan.feasible()).isTrue();
+        assertThat(plan.movedPlacements()).singleElement().satisfies(m -> {
+            assertThat(m.reservationId()).isEqualTo(4L);
+            assertThat(m.roomNumber()).isEqualTo("A");
+        });
+        assertThat(placementFor(plan, 5L).roomNumber()).isEqualTo("B");
+    }
+
+    @Test
+    void large_party_displaces_exactly_one_small_party_into_the_small_room() {
+        // Every 4-person room holds a 2-person guest; the 4-person target needs one of
+        // those rooms, so exactly one guest moves to the only free (2-person) room.
+        Room small = new Room(1L, "S", 2, true);
+        List<Room> rooms = new java.util.ArrayList<>(List.of(small));
+        List<ActivePlacement> active = new java.util.ArrayList<>();
+        LocalDate day = TODAY.plusDays(1);
+        for (int i = 0; i < 4; i++) {
+            Room big = new Room(10L + i, "B" + i, 4, true);
+            rooms.add(big);
+            active.add(new ActivePlacement(100L + i, "G" + i, 2, big.id(), day, day.plusDays(2)));
+        }
+        Reservation big = new Reservation(999L, "Big", 4, day, day.plusDays(2));
+
+        AssignmentPlan plan = planner.plan(big, rooms, active, TODAY);
+
+        assertThat(plan.feasible()).isTrue();
+        assertThat(plan.movedPlacements()).hasSize(1);
+        assertThat(plan.movedPlacements().get(0).roomNumber()).isEqualTo("S");
+    }
 }
